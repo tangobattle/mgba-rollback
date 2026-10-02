@@ -245,13 +245,10 @@ impl getgud::World for LinkWorld {
     fn load(&mut self, state: &SnapshotAt) -> Result<(), mgba::Error> {
         let mut guard = self.shared.lock().unwrap();
         let shared = &mut *guard;
-        // The engine `load`s the settled state before every rollback
-        // re-sim; when nothing speculated past it the link is already
-        // parked there (and by determinism holds the identical state), so
-        // skip the restore and keep steady-state settles forward-only.
-        if shared.live_tick == state.tick {
-            return Ok(());
-        }
+        // getgud loads only to move the link, never to the tick it is
+        // parked at (except after an error, when the link may be part-way
+        // through a tick and has to be restored wherever it is), so
+        // steady-state settles stay forward-only without a check here.
         shared.link.load(&state.snap)?;
         // The mixed-output audio rings are playback state, not machine
         // state: rewind them by exactly the revoked span. Everything
@@ -484,10 +481,10 @@ impl Session {
             .lock()
             .unwrap()
             .confirmed
-            .extend(confirmed.into_iter().map(|(local, remotes)| {
+            .extend(confirmed.into_iter().map(|row| {
                 let mut keys = [0u32; MAX_PLAYERS];
-                keys[self.local_player] = local;
-                for (slot, &key) in remotes.iter().enumerate() {
+                keys[self.local_player] = row.local;
+                for (slot, &key) in row.remotes.iter().enumerate() {
                     keys[slot + (slot >= self.local_player) as usize] = key;
                 }
                 Box::from(&keys[..self.num_players])
